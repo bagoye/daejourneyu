@@ -1,4 +1,22 @@
 import { QueryClient } from "@tanstack/react-query";
+import { isMemberOnlyQueryKey } from "@/lib/queryKeys";
+
+/**
+ * 로그인 사용자가 바뀔 때(로그아웃 또는 다른 계정) 캐시의 모든 데이터를 초기화한다. 호출부는 AuthHydrator.
+ *
+ * - query를 지우지(clear/removeQueries) 않고 reset한다. 마운트된 useQuery가 지워진 query를 붙잡고 옛 데이터를
+ *   계속 보여주는 일을 막기 위해서다. reset은 진행 중 조회도 취소해 늦게 온 응답을 버린다.
+ * - 다른 계정으로 바뀐 경우: 화면에 붙은 쿼리를 새 세션으로 전부 다시 받는다.
+ * - 로그아웃한 경우: 회원 전용 쿼리는 비우기만 한다(다시 받으면 401 + 재시도 대기에 다음 로그인의 첫 조회가
+ *   묶인다 — 테스트로 확인). 공개 쿼리는 비로그인 기준(예: 게시물 `saved`)으로 다시 받는다.
+ */
+export function resetSessionCache(client: QueryClient, signedOut: boolean): Promise<void> {
+  if (!signedOut) return client.resetQueries();
+  for (const query of client.getQueryCache().findAll({ predicate: (q) => isMemberOnlyQueryKey(q.queryKey) })) {
+    query.reset();
+  }
+  return client.resetQueries({ predicate: (q) => !isMemberOnlyQueryKey(q.queryKey) });
+}
 
 /**
  * 앱 전역 QueryClient 기본값. 훅마다 같은 값을 반복해서 덮어쓰던 걸 여기로 올렸다.

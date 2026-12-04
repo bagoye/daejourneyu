@@ -69,6 +69,11 @@ React Router는 사용하지 않는다(Next.js App Router가 모든 내비게이
   - queryKey는 `src/lib/queryKeys.ts` 팩토리로만 만든다(첫 칸 = 도메인 = 무효화 단위). 훅 테스트는 반대로 리터럴로 단언한다.
   - 낙관적 업데이트는 같은 queryKey를 `mutationKey`로 달고 `invalidateWhenIdle`·`restoreAt`(`src/lib/optimistic.ts`)을 쓴다.
   - 회원 전용 쿼리는 `enabled: isLoggedIn`으로 로그인 전 요청을 막는다.
+  - **세션 경계**: queryKey에 사용자 id를 넣지 않는 대신, 로그인 사용자가 바뀌면(로그아웃·다른 계정)
+    `AuthHydrator`가 `resetSessionCache`(`src/lib/queryClient.ts`)로 캐시 데이터를 초기화한다. 회원 전용
+    쿼리를 새로 만들면 `isMemberOnlyQueryKey`(`src/lib/queryKeys.ts`)에 추가한다. 캐시를 지울 때 `clear()`·
+    `removeQueries()`는 쓰지 않는다 — 마운트된 화면이 지워진 query의 옛 데이터를 계속 보여준다.
+    회귀 테스트는 `src/components/shell/AuthHydrator.test.tsx`.
 - **목데이터**: `src/mocks/*.ts`, 도메인별로 파일을 나누고 `src/mocks/index.ts`에서 barrel
   export한다. 프로토타입의 하드코딩된 배열(`jyDB`, `jyCourses`, `reviews`, `jyPosts` 등)을
   포팅한 것이다. ⚠ 프로토타입 HTML은 한글 텍스트 상당 부분의 인코딩이 깨져 있었다 — 잘 알려진

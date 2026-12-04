@@ -120,6 +120,8 @@ Vercel(프론트) + Railway(백엔드) + Supabase(DB)로 스테이징 배포돼 
   (`syncPlaces.ts`, `sync:places`)는 `c52330f`에서 삭제됐다. Prisma `Place` 모델은 스키마에 남아 있지만
   라우트가 읽지 않는다. 같은 이유로 후기·코스의 `placeId`는 `Place`에 FK를 걸지 않는다.
 - `/api/places` 필드명은 프론트 `src/types/place.ts`와 일치한다(`district`/`category`/`petFriendly` 등).
+- 계정이 바뀌면(로그아웃·다른 계정 로그인) 프론트 Query 캐시를 초기화한다 — `frontend/CLAUDE.md` "세션 경계".
+  Query 밖(Zustand 등)에 사용자 데이터를 두면 그건 따로 비워야 한다(`usePetStore`는 `AuthHydrator`가 비운다).
 
 ## 도메인 용어
 

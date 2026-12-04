@@ -55,3 +55,16 @@ export const queryKeys = {
     current: ["weather"] as const,
   },
 };
+
+/**
+ * 로그인한 사용자만 받을 수 있는(서버가 비로그인이면 401을 주는) 쿼리인지. 세션 경계(AuthHydrator)가 로그아웃
+ * 때 이 쿼리들은 다시 받지 않고 비우기만 한다. 회원 전용 쿼리를 새로 만들면 여기에 추가한다 — 빠뜨려도 데이터가
+ * 섞이지는 않고(전체 초기화는 그대로), 로그아웃 순간 401 요청이 한 번 더 나갈 뿐이다.
+ */
+export function isMemberOnlyQueryKey(queryKey: readonly unknown[]): boolean {
+  const [domain, kind, params] = queryKey;
+  if (domain === "courses" || domain === "schedules") return true;
+  if (domain === "reviews" && kind === "mine") return true;
+  if (domain === "posts" && kind === "list") return (params as PostListParams | undefined)?.mine === true;
+  return false;
+}
