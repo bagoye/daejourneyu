@@ -59,13 +59,13 @@ export function MonthCalendarGrid({ selectedDate, onSelectDate, markedDates }: M
   return (
     <div className="rounded-2xl border border-line bg-card p-3">
       <div className="mb-1.5 flex items-center justify-between">
-        <button type="button" onClick={() => changeMonth(-1)} className="px-2 text-sm text-ink-muted">
+        <button type="button" aria-label="이전 달" onClick={() => changeMonth(-1)} className="px-2 text-sm text-ink-muted">
           ‹
         </button>
         <span className="text-sm font-bold text-ink">
           {year}년 {month0 + 1}월
         </span>
-        <button type="button" onClick={() => changeMonth(1)} className="px-2 text-sm text-ink-muted">
+        <button type="button" aria-label="다음 달" onClick={() => changeMonth(1)} className="px-2 text-sm text-ink-muted">
           ›
         </button>
       </div>
@@ -83,10 +83,14 @@ export function MonthCalendarGrid({ selectedDate, onSelectDate, markedDates }: M
           if (!cell) return <div key={`empty-${i}`} />;
           const isSelected = cell.date === selectedDate;
           const isToday = cell.date === todayYmd;
+          const isMarked = markedDates?.has(cell.date) ?? false;
           return (
             <button
               key={cell.date}
               type="button"
+              // 화면엔 숫자만 보이지만 스크린리더·테스트는 "2026년 10월 20일"처럼 연·월까지 읽는다.
+              aria-label={`${year}년 ${month0 + 1}월 ${cell.day}일${isMarked ? ", 일정 있음" : ""}`}
+              aria-pressed={isSelected}
               onClick={() => onSelectDate(cell.date)}
               className={cn(
                 "flex aspect-square flex-col items-center justify-start gap-1 rounded-lg border border-line pt-1 text-[10px] text-ink",
@@ -95,7 +99,7 @@ export function MonthCalendarGrid({ selectedDate, onSelectDate, markedDates }: M
               )}
             >
               <span>{cell.day}</span>
-              {markedDates?.has(cell.date) ? <span className="h-1 w-1 rounded-full bg-brand" /> : null}
+              {isMarked ? <span className="h-1 w-1 rounded-full bg-brand" /> : null}
             </button>
           );
         })}

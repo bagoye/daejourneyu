@@ -114,7 +114,7 @@ describe("일정 추가 — 등록", () => {
     await screen.findByText("갑천 산책 코스");
     expect(screen.getByText("📅 선택한 날짜: 2026-10-15")).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "20" }));
+    await user.click(screen.getByRole("button", { name: "2026년 10월 20일" }));
 
     expect(screen.getByText("📅 선택한 날짜: 2026-10-20")).toBeTruthy();
   });
@@ -129,7 +129,7 @@ describe("일정 추가 — 등록", () => {
     const { user } = renderPage();
     await screen.findByText("📅 2026-10-18");
 
-    await user.click(screen.getByRole("button", { name: "20" }));
+    await user.click(screen.getByRole("button", { name: "2026년 10월 20일" }));
     await user.click(saveButton());
 
     // 낙관적 업데이트: 서버가 아직 답하지 않았는데 목록에 이미 있다.
@@ -163,7 +163,7 @@ describe("일정 추가 — 등록", () => {
     const { user } = renderPage();
     await screen.findByText("📅 2026-10-18");
 
-    await user.click(screen.getByRole("button", { name: "20" }));
+    await user.click(screen.getByRole("button", { name: "2026년 10월 20일" }));
     await user.click(saveButton());
     expect(await screen.findByText("📅 2026-10-20")).toBeTruthy();
 
