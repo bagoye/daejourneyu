@@ -104,6 +104,23 @@ function isValidDays(days: unknown): days is CourseStop[][] {
   return Array.isArray(days) && days.length > 0 && days.every((day) => Array.isArray(day) && day.every(isValidStop));
 }
 
+/**
+ * 저장할 CourseStop 행. 요청 본문의 stop을 그대로 펼쳐 Prisma에 넘기면, 프론트가 덧붙인 필드(예: placeUrl)가
+ * "Unknown argument"로 500을 낸다 — 컬럼에 있는 필드만 골라 담는다.
+ */
+function toStopRow(stop: CourseStop, order: number) {
+  return {
+    placeId: stop.placeId,
+    name: stop.name,
+    category: stop.category,
+    district: stop.district,
+    condition: stop.condition,
+    petFriendly: stop.petFriendly,
+    imageUrl: stop.imageUrl ?? null,
+    order,
+  };
+}
+
 function validateCourseInput(body: unknown): body is Omit<Course, "id"> {
   if (typeof body !== "object" || body === null) return false;
   const b = body as Record<string, unknown>;
@@ -185,7 +202,7 @@ router.post("/", asyncHandler(async (req, res) => {
       days: {
         create: input.days.map((stops, dayIndex) => ({
           dayIndex,
-          stops: { create: stops.map((stop, order) => ({ ...stop, order })) },
+          stops: { create: stops.map(toStopRow) },
         })),
       },
     },
@@ -239,7 +256,7 @@ router.patch("/:id", asyncHandler(async (req, res) => {
               days: {
                 create: input.days.map((stops, dayIndex) => ({
                   dayIndex,
-                  stops: { create: stops.map((stop, order) => ({ ...stop, order })) },
+                  stops: { create: stops.map(toStopRow) },
                 })),
               },
             }

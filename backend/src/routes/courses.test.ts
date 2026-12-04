@@ -105,3 +105,44 @@ describe("POST /api/courses", () => {
     expect(prisma.course.create).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 프론트 placeToStop은 CourseStop 컬럼에 없는 placeUrl(카카오 장소 링크, 없으면 null)을 같이 보낸다.
+ * 예전엔 stop을 그대로 펼쳐 Prisma에 넘겨 "Unknown argument `placeUrl`"로 500이 났다(E2E에서 발견).
+ * Prisma를 mock하는 이 테스트는 "컬럼에 있는 필드만 넘긴다"는 쿼리 인자를 확인한다.
+ */
+const STOP_COLUMNS = ["category", "condition", "district", "imageUrl", "name", "order", "petFriendly", "placeId"];
+const stopFromFrontend = { ...stop, imageUrl: null, placeUrl: null, unexpected: "x" };
+
+type StopsCreate = { stops: { create: Record<string, unknown>[] } };
+
+describe("코스 저장 시 장소(CourseStop)는 컬럼 필드만 저장한다", () => {
+  it("POST — placeUrl 등 컬럼에 없는 필드는 빼고 넘긴다", async () => {
+    prisma.course.create.mockResolvedValue(courseRow());
+
+    const res = await request(app)
+      .post("/api/courses")
+      .set("Cookie", AS_USER_1)
+      .send({ label: "코스", nights: 0, transport: "자차", source: "manual", shared: false, days: [[stopFromFrontend]] });
+
+    expect(res.status).toBe(201);
+    const days = prisma.course.create.mock.calls[0][0].data.days.create as StopsCreate[];
+    expect(Object.keys(days[0].stops.create[0]).sort()).toEqual(STOP_COLUMNS);
+  });
+
+  it("PATCH — 동선 교체 때도 같다", async () => {
+    prisma.course.findUnique.mockResolvedValue(courseRow());
+    prisma.$queryRaw.mockResolvedValue([{ id: "course-1" }]);
+    prisma.courseDay.deleteMany.mockResolvedValue({ count: 1 });
+    prisma.course.update.mockResolvedValue(courseRow());
+
+    const res = await request(app)
+      .patch("/api/courses/course-1")
+      .set("Cookie", AS_USER_1)
+      .send({ days: [[stopFromFrontend]] });
+
+    expect(res.status).toBe(200);
+    const days = prisma.course.update.mock.calls[0][0].data.days.create as StopsCreate[];
+    expect(Object.keys(days[0].stops.create[0]).sort()).toEqual(STOP_COLUMNS);
+  });
+});
