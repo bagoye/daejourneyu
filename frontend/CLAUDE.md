@@ -7,8 +7,9 @@
 Daejourneyu (대저니유) — 대전 반려동물 여행 PWA. 단일 HTML/JS 프로토타입
 (`daejeoniyou_v260801_clean12.html`)을 제대로 된 Next.js 앱으로 재구축하는 중이다. **전체 화면
 인벤토리, 아래 모든 구조적 결정의 근거, 그리고 프로토타입에서 의도적으로 포팅하지 않은 화면(레거시/중복
-시스템)은 `PLAN.md`를 참고할 것.** 이 디렉터리는 프론트엔드 전용이며 아직 백엔드가 없다 — 모든 데이터는
-`src/mocks` 아래 타입이 지정된 목데이터다.
+시스템)은 `PLAN.md`를 참고할 것.** 백엔드는 `../backend`(Express + Prisma)에 있고, 인증·반려동물·코스·일정·
+게시물·후기·장소는 실제 API를 쓴다. 목데이터(`src/mocks`)가 남은 곳은 `// TODO(api)`로 표시돼 있다 —
+도메인별 연동 상태는 루트 `CLAUDE.md` "현재 연동 상태" 표가 정본이다.
 
 ## 명령어
 
@@ -16,7 +17,8 @@ Daejourneyu (대저니유) — 대전 반려동물 여행 PWA. 단일 HTML/JS �
 npm run dev      # Next.js 개발 서버 실행 (개발 모드에서는 PWA 서비스워커 비활성화)
 npm run build    # 프로덕션 빌드 (타입 체크도 함께 수행)
 npm run start    # 프로덕션 빌드 실행
-npm run lint     # next lint
+npm run lint     # next lint (.eslintrc.json)
+npm run typecheck  # tsc --noEmit — CI는 build 대신 이걸 돌린다
 npm test         # vitest run (1회 실행)
 npm run test:watch  # vitest 감시 모드
 ```
@@ -28,8 +30,13 @@ npm run test:watch  # vitest 감시 모드
 - 픽스처(`makePost`·`makeCourse`·`makeBadge` 등)와 QueryClient 래퍼는 `src/test/`에서 가져다 쓴다.
 - `next/link`는 `vitest.setup.dom.tsx`에서 평범한 `<a>`로 바꿔 두었다. `next/navigation`은 앱
   라우터 없이는 던지므로 테스트 파일마다 `vi.mock`한다(`app/(shell)/feed/page.test.tsx` 참고).
-- 페이지 테스트는 서버 데이터 훅(`usePosts` 등)을 통째로 mock하고, 훅 자체는
-  `src/hooks/*.test.tsx`에서 API 클라이언트만 mock해 검증한다.
+- 페이지 테스트는 두 방식이 공존한다. (1) 서버 데이터 훅(`usePosts` 등)을 통째로 mock(`feed/page.test.tsx`)
+  (2) **MSW**로 네트워크 경계만 가로채고 실제 훅·API 클라이언트를 태우는 방식 — `renderWithProviders`
+  (`src/test/render.tsx`, 매번 새 QueryClient)와 `server.use(...)`로 응답을 바꾼다(`my/reviews/page.test.tsx`,
+  `schedule/course/[courseId]/schedule/page.test.tsx`). 새 페이지 테스트는 (2)를 권장한다.
+- MSW는 `vitest.setup.dom.tsx`에서 `onUnhandledRequest: "error"`로 켜진다 — 핸들러 없는 요청은 테스트를
+  실패시킨다. dom 환경은 `NEXT_PUBLIC_API_ORIGIN=http://localhost`라 핸들러 URL도 그 오리진을 쓴다.
+- 훅 자체는 `src/hooks/*.test.tsx`에서 API 클라이언트만 mock해 검증한다.
 - 공용 스토어는 모듈 상태라 테스트 파일 안에서 이어진다. `beforeEach`에서 `setState`로 초기화한다.
 - jsdom에 없는 `IntersectionObserver` 같은 전역은 `vi.stubGlobal`로 넣는다.
 - `Modal`은 닫혀 있어도 DOM에 남아 있다(투명도로만 숨김). 열림 여부는 오버레이의 `opacity-100`
@@ -55,9 +62,13 @@ React Router는 사용하지 않는다(Next.js App Router가 모든 내비게이
 - **스플래시 화면**: `src/components/shell/Providers.tsx`(루트 `app/layout.tsx`)에서 한 번만
   마운트된다. 탭별로 마운트하지 않는다 — 일반적인 탭 이동에서 다시 나타나면 안 되기 때문이다.
 - **상태 분리**: 휘발성/클라이언트 UI 상태(인증 세션, 활성 반려동물, 토스트)는 `src/stores` 아래
-  Zustand 스토어에 둔다. 언젠가 백엔드에서 내려올 데이터(후기, 장소, 코스 등)는 목 fetcher를 감싼
-  `src/hooks`의 TanStack Query 훅을 통해 읽는다 — 따라할 패턴은 `src/hooks/useReviews.ts` 참고.
-  교체 지점은 `// TODO(api)`로 표시한다.
+  Zustand 스토어에 둔다. 서버 데이터(후기, 장소, 코스, 일정, 게시물)는 `src/lib/api/*` 클라이언트를 감싼
+  `src/hooks`의 TanStack Query 훅으로 읽는다 — 따라할 패턴은 `src/hooks/useCourses.ts`·`useReviews.ts`.
+  아직 목데이터인 곳은 `// TODO(api)`로 표시한다.
+  - QueryClient 기본값은 `src/lib/queryClient.ts`(staleTime 30초·retry 1·mutation 재시도 없음).
+  - queryKey는 `src/lib/queryKeys.ts` 팩토리로만 만든다(첫 칸 = 도메인 = 무효화 단위). 훅 테스트는 반대로 리터럴로 단언한다.
+  - 낙관적 업데이트는 같은 queryKey를 `mutationKey`로 달고 `invalidateWhenIdle`·`restoreAt`(`src/lib/optimistic.ts`)을 쓴다.
+  - 회원 전용 쿼리는 `enabled: isLoggedIn`으로 로그인 전 요청을 막는다.
 - **목데이터**: `src/mocks/*.ts`, 도메인별로 파일을 나누고 `src/mocks/index.ts`에서 barrel
   export한다. 프로토타입의 하드코딩된 배열(`jyDB`, `jyCourses`, `reviews`, `jyPosts` 등)을
   포팅한 것이다. ⚠ 프로토타입 HTML은 한글 텍스트 상당 부분의 인코딩이 깨져 있었다 — 잘 알려진
@@ -101,6 +112,8 @@ React Router는 사용하지 않는다(Next.js App Router가 모든 내비게이
   엮어주는 페이지). `map`/`schedule`/`feed`/`home`에도 이 구조를 그대로 따른다.
 
 ## 팀 협업 (3인 분업)
+
+> 이 절은 **팀 원본 저장소 기준**이다. 개인 포크에서의 적용 범위는 루트 `CLAUDE.md` "팀 원본과 개인 포크" 참고.
 
 3명의 FE가 각자 Claude Code 세션을 띄워 동시에 작업해도 파일이 겹치지 않도록, PLAN.md §2 폴더 구조를
 기준으로 **탭 경계로 담당을 나눈다.** 각자 세션을 시작할 때 "나는 Player N이다, 담당 범위는 아래

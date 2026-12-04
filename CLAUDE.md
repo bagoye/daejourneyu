@@ -22,6 +22,7 @@ daejourneyu/
 ├─ backend/      Node.js + Express 4 + TS + Prisma + PostgreSQL
 │  └─ src/routes/  도메인별 라우터
 ├─ ops-lab/      DB 운영 실습실(Docker) — PITR·보관 정책(54330, docs 06), 복제·장애 전환(replication/, 54331·54332, docs 07), PgBouncer(pgbouncer/, 6432, docs 08), 모니터링(monitoring/, Grafana 3001, docs 09)
+├─ .github/workflows/ci.yml    PR·main 푸시마다 프론트(typecheck·lint·test)·백엔드(typecheck·test)·백엔드 통합 테스트
 ├─ .github/workflows/perf.yml  백엔드 PR 성능 게이트(k6, base·head 번갈아 측정 — backend/scripts/load, docs 10)
 └─ docs/db-optimization/  정합성·성능·운영 작업의 근거와 측정 결과(00 요약, 01~11)
 ```
@@ -54,14 +55,20 @@ DB를 다시 띄운 뒤 백엔드를 재시작할 필요는 없다 — Prisma가
 
 | | build | test | 그 외 |
 |---|---|---|---|
-| frontend | `npm run build` (타입 체크 포함) | `npm test` (`npm run test:watch`) | `npm run lint`, `npm start` |
-| backend | `npm run build` (tsc → `dist/`) | `npm test` (`npm run test:watch`) | `npm start` |
+| frontend | `npm run build` (타입 체크 포함) | `npm test` (`npm run test:watch`) | `npm run typecheck`, `npm run lint`, `npm start` |
+| backend | `npm run build` (tsc → `dist/`) | `npm test` (`npm run test:watch`), `npm run test:int` | `npm run typecheck`, `npm start` (린터 없음) |
+
+CI(`.github/workflows/ci.yml`)는 프론트 `typecheck → lint → test`, 백엔드 `typecheck → test`, 통합 테스트를 돌린다.
+**CI는 `next build`를 돌리지 않는다** — 빌드 확인은 로컬에서 직접 한다.
 
 양쪽 다 **Vitest**로 테스트를 돌린다. 테스트는 대상 파일 옆에 둔다
 (`src/lib/feed.ts` ↔ `src/lib/feed.test.ts`, `app/(shell)/feed/page.tsx` ↔ `page.test.tsx`).
 
 - **프론트**: 확장자로 환경이 갈린다. `*.test.ts`는 node(순수 함수·API 클라이언트·스토어),
   `*.test.tsx`는 jsdom + Testing Library(컴포넌트·페이지·훅). 픽스처는 `src/test/`에 있다.
+  jsdom 테스트는 MSW(`src/test/msw`)가 네트워크 경계를 가로채며 **핸들러 없는 요청은 실패**시킨다
+  (`onUnhandledRequest: "error"`). 데이터 훅을 통째로 mock하는 기존 페이지 테스트와 MSW 기반 페이지 테스트
+  (`renderWithProviders`)가 공존한다 — 자세한 규칙은 `frontend/CLAUDE.md`.
 - **백엔드**: 라우트는 supertest로 실제 라우터를 태우되 `lib/prisma`·`lib/auth`를 mock해서
   DB·`JWT_SECRET` 없이 돈다(`src/routes/posts.test.ts` 참고).
 - **백엔드 통합 테스트**(`backend/test/integration/*.int.test.ts`): 실제 PostgreSQL 16에서 동시성·트랜잭션·
@@ -79,7 +86,7 @@ DB를 다시 띄운 뒤 백엔드를 재시작할 필요는 없다 — Prisma가
 
 변경 후에는 **`npm test`와 `npm run build`를 둘 다 통과시킨다.** 프론트 테스트 파일은 `next build`의
 타입 체크 대상이고, 백엔드 테스트 파일은 `tsconfig.json`에서 제외되어 `dist/`에 빌드되지 않는다.
-현재 테스트가 있는 범위는 둘러보기·마이 탭과 `/api/posts`·`/api/reviews`다.
+테스트 파일 목록은 `git ls-files '*.test.ts' '*.test.tsx'`로 확인한다(문서에 범위를 나열하면 금방 낡는다).
 
 양쪽 `package.json`의 `"overrides": { "vite": "$vite" }`는 지우지 않는다. 없으면 vitest의 peer
 계산이 vite 8을 끌어오고, vite 8 → `@vitejs/devtools` → `vitest@*`(5.x) 순환 때문에 npm 10이
@@ -99,22 +106,20 @@ Vercel(프론트) + Railway(백엔드) + Supabase(DB)로 스테이징 배포돼 
 
 ## 현재 연동 상태 (중요)
 
-README의 "홈에서 백엔드 `/api/places`를 불러온다"는 설명은 **더 이상 맞지 않는다.** 초기 스캐폴딩
-이후 프론트가 재구축되면서 `app/page.tsx`는 `/home`으로 리다이렉트하고, 화면 데이터는 대부분
-`frontend/src/mocks`의 목데이터를 TanStack Query 훅으로 읽는다. 실제 API 교체 지점은 코드에
-`// TODO(api)`로 표시되어 있다.
+`app/page.tsx`는 `/home`으로 리다이렉트한다. 화면 데이터는 TanStack Query 훅(`frontend/src/hooks`)으로
+읽으며, 도메인마다 연동 상태가 다르다(2026-12 코드 기준).
 
-**`Place`는 이제 Prisma로 영속화되어 있고, 프론트·백엔드 필드가 일치한다.** `/api/places`가
-`district`/`category`/`petFriendly`/`smallDogOnly`/`lat`/`lng`/`imageUrl` 등 프론트
-`src/types/place.ts` 필드명을 그대로 응답한다(예전엔 `gu`/`cat`처럼 백엔드 자체 필드명을 썼는데,
-그 불일치를 이 작업에서 없앴다). `backend/scripts/syncPlaces.ts`가 관광공사·대전관광공사·식약처·
-대전시·고캠핑·문체부 반려동물 동반가능 시설 현황(총 9개 소스 + CSV 1건)을 정규화·dedupe해서
-`npm run sync:places`로 채워 넣는다 — 수동 실행이라 소스가 갱신되면 다시 돌려야 한다.
+| 도메인 | 데이터 출처 | 근거 |
+|---|---|---|
+| 인증·반려동물 | 실제 API(httpOnly 쿠키). 세션은 `useAuthStore`, 반려동물은 `usePetStore`(Zustand) | `src/lib/api/auth.ts`, `pets.ts` |
+| 코스·일정·게시물·후기 | 실제 API + Query 캐시(낙관적 업데이트) | `src/hooks/useCourses.ts` 등 |
+| 장소(`/api/places`) | 백엔드가 공공데이터 API를 **요청 시점에 실시간 집계**(5분 캐시). 프론트 `usePlaces`는 실패 시에만 `mockPlaces`로 대체 | `backend/src/routes/places.ts`, `lib/placesAggregator.ts` |
+| 축제·아티클·리뷰 태그·뱃지 일부 | 목데이터(`// TODO(api)`) | `grep -rn "TODO(api)" frontend` |
 
-다만 이 데이터를 실제로 쓰는 건 아직 `frontend/src/components/course/PlacePickerSheet.tsx`(코스
-위저드 장소 선택 시트)뿐이다. 홈/맵 탭이 쓰는 `frontend/src/hooks/usePlaces.ts`는 여전히
-`mockPlaces`를 반환하는 상태(`TODO(api)` 그대로 남아 있음) — 실제 API로 바꾸는 건 그 탭 담당자가
-할 일로 남겨뒀다.
+- **장소 원천 데이터는 DB에 적재하지 않는다.** 공모전 규정(원천 데이터 가공 저장 금지) 때문에 적재 스크립트
+  (`syncPlaces.ts`, `sync:places`)는 `c52330f`에서 삭제됐다. Prisma `Place` 모델은 스키마에 남아 있지만
+  라우트가 읽지 않는다. 같은 이유로 후기·코스의 `placeId`는 `Place`에 FK를 걸지 않는다.
+- `/api/places` 필드명은 프론트 `src/types/place.ts`와 일치한다(`district`/`category`/`petFriendly` 등).
 
 ## 도메인 용어
 
@@ -148,11 +153,24 @@ README의 "홈에서 백엔드 `/api/places`를 불러온다"는 설명은 **더
 - 공용 리소스(`src/components/ui`, 남의 `src/mocks`·`src/types` 파일, 공용 스토어)는 직접 고치지
   말고 소유자에게 요청한다.
 
+### 팀 원본과 개인 포크
+
+위 분업 규칙은 **팀 원본 저장소(`seolkimleeseon/daejourneyu`) 기준**이다. 이 작업 사본의 `origin`은 개인 포크
+(`bagoye/daejourneyu`)이며, 포크에서는 담당 범위 제약 없이 리팩토링한다. 원본 기준 포크 담당자의 영역은
+**Player 2(내 여정)**이다. push·PR은 포크로만 하고 원본에는 하지 않는다. 포크에만 있는 변경(Query 캐시
+전환·MSW·CI·백엔드 정합성/성능·ops-lab 등)은 `git log <원본 main>..HEAD`로 확인한다.
+
 ## 주의사항
 
 - `frontend/PLAN.md` §1에서 레거시/오펀으로 표시한 프로토타입 화면 8종은 **포팅 금지** — 예외 없다.
 - 목데이터의 한글 *내용*은 프로토타입 HTML의 인코딩 깨짐 때문에 재구성된 것이라 잠정적이다.
   신뢰할 수 있는 건 *구조*(필드·유니언·관계)뿐이므로, 카피를 정본처럼 인용하지 않는다.
 - PWA 서비스워커는 개발 모드에서 비활성이다. PWA 동작 확인은 `npm run build && npm start`로 한다.
-- `frontend/public/manifest.json`은 `/icons/icon-192.png`·`icon-512.png`를 참조하지만
-  `public/icons/` 폴더 자체가 아직 없다 — PWA 설치 아이콘 미완성 상태다.
+- PWA 아이콘(`public/icons/icon-192.png`·`icon-512.png`)은 있다. 다시 만들 때는 `npm run generate-icons`
+  (`frontend/scripts/generate-icons.mjs`).
+
+## 남은 문제 (코드로 확인한 것만)
+
+- 목데이터 화면: `grep -rn "TODO(api)" frontend/src frontend/app` (축제·아티클·리뷰 태그·뱃지 '이웃사랑' 등).
+- 백엔드에 린터가 없다(프론트만 `next lint`).
+- CI는 `next build`를 돌리지 않는다.
