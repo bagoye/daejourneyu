@@ -22,7 +22,7 @@ daejourneyu/
 ├─ backend/      Node.js + Express 4 + TS + Prisma + PostgreSQL
 │  └─ src/routes/  도메인별 라우터
 ├─ ops-lab/      DB 운영 실습실(Docker) — PITR·보관 정책(54330, docs 06), 복제·장애 전환(replication/, 54331·54332, docs 07), PgBouncer(pgbouncer/, 6432, docs 08), 모니터링(monitoring/, Grafana 3001, docs 09)
-├─ .github/workflows/ci.yml    PR·main 푸시마다 프론트(typecheck·lint·test)·백엔드(typecheck·test)·백엔드 통합 테스트
+├─ .github/workflows/ci.yml    PR·main 푸시마다 프론트(typecheck·lint·test)·백엔드(typecheck·test)·백엔드 통합 테스트·E2E
 ├─ .github/workflows/perf.yml  백엔드 PR 성능 게이트(k6, base·head 번갈아 측정 — backend/scripts/load, docs 10)
 └─ docs/db-optimization/  정합성·성능·운영 작업의 근거와 측정 결과(00 요약, 01~11)
 ```
@@ -55,10 +55,10 @@ DB를 다시 띄운 뒤 백엔드를 재시작할 필요는 없다 — Prisma가
 
 | | build | test | 그 외 |
 |---|---|---|---|
-| frontend | `npm run build` (타입 체크 포함) | `npm test` (`npm run test:watch`) | `npm run typecheck`, `npm run lint`, `npm start` |
+| frontend | `npm run build` (타입 체크 포함) | `npm test` (`npm run test:watch`), `npm run test:e2e` | `npm run typecheck`, `npm run lint`, `npm start` |
 | backend | `npm run build` (tsc → `dist/`) | `npm test` (`npm run test:watch`), `npm run test:int` | `npm run typecheck`, `npm start` (린터 없음) |
 
-CI(`.github/workflows/ci.yml`)는 프론트 `typecheck → lint → test`, 백엔드 `typecheck → test`, 통합 테스트를 돌린다.
+CI(`.github/workflows/ci.yml`)는 프론트 `typecheck → lint → test`, 백엔드 `typecheck → test`, 통합 테스트, E2E를 돌린다.
 **CI는 `next build`를 돌리지 않는다** — 빌드 확인은 로컬에서 직접 한다.
 
 양쪽 다 **Vitest**로 테스트를 돌린다. 테스트는 대상 파일 옆에 둔다
@@ -71,6 +71,8 @@ CI(`.github/workflows/ci.yml`)는 프론트 `typecheck → lint → test`, 백�
   (`renderWithProviders`)가 공존한다 — 자세한 규칙은 `frontend/CLAUDE.md`.
 - **백엔드**: 라우트는 supertest로 실제 라우터를 태우되 `lib/prisma`·`lib/auth`를 mock해서
   DB·`JWT_SECRET` 없이 돈다(`src/routes/posts.test.ts` 참고).
+- **E2E**(`frontend/e2e`, Playwright): 내 여정 시나리오를 실제 프론트·백엔드·격리된 로컬 DB로 돌린다.
+  `E2E_DATABASE_URL`(로컬 호스트만 허용)이 필요하다 — 실행 방법·모킹 범위·한계는 `frontend/e2e/README.md`.
 - **백엔드 통합 테스트**(`backend/test/integration/*.int.test.ts`): 실제 PostgreSQL 16에서 동시성·트랜잭션·
   트리거·CASCADE를 검증한다. `npm run db:test:up`(Docker, 127.0.0.1:54329) → `.env.test.example`을 `.env.test`로
   복사 → `npm run test:int`. 기본 `npm test`에는 포함되지 않으며, 원격 호스트를 가리키면 시작 전에 중단된다.
@@ -176,3 +178,10 @@ Vercel(프론트) + Railway(백엔드) + Supabase(DB)로 스테이징 배포돼 
 - 목데이터 화면: `grep -rn "TODO(api)" frontend/src frontend/app` (축제·아티클·리뷰 태그·뱃지 '이웃사랑' 등).
 - 백엔드에 린터가 없다(프론트만 `next lint`).
 - CI는 `next build`를 돌리지 않는다.
+- (E2E에서 확인) 닫힌 `BottomSheet`는 화면 밖으로 밀어 둘 뿐이라 안의 버튼이 접근성 트리·Tab 순서에 남는다.
+- (코드로만 확인, 재현 안 함) 일정 추가 화면 기본 날짜 `todayYmd()`가 `toISOString()`(UTC)이라 KST 00~09시엔 어제가 된다.
+- (코드로만 확인, 재현 안 함) 코스 저장 직후 보관함 카드가 임시 id(`optimistic-…`)일 때 '일정 추가하기'를 누르면
+  서버 id로 바뀐 뒤 '코스를 찾을 수 없어요'가 될 수 있다.
+- (코드로만 확인, 재현 안 함) `usePetStore.hydrate()`는 응답 전에 계정이 바뀌면 이전 계정의 반려동물을 쓸 수 있다.
+  Query 캐시와 달리 세션 경계가 막지 않는다. 낙관적 삭제의 실패 롤백(`restoreAt`)도 계정 전환 뒤에 도착하면 이전 계정 항목을 되살릴 수 있다.
+- 코스 장소의 `placeUrl`(카카오 링크)은 저장하지 않는다 — 컬럼이 없어 서버가 버린다. 저장하려면 마이그레이션이 필요하다.

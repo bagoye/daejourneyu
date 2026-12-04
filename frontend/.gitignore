@@ -17,3 +17,8 @@ public/workbox-*.js.map
 
 # 로그
 npm-debug.log*
+
+# Playwright E2E 산출물(세션 쿠키 포함)
+e2e/.auth/
+test-results/
+playwright-report/

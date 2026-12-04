@@ -92,3 +92,57 @@ jobs:
         run: npx prisma generate
       - name: 통합 테스트 (마이그레이션 적용 포함)
         run: npm run test:int
+
+  # 내 여정 E2E(Playwright) — 실제 Next 개발 서버 + Express + 일회용 PostgreSQL. 실행 방법·범위는 frontend/e2e/README.md.
+  # 모바일 viewport는 Chromium 에뮬레이션(Pixel 7)이며 실기기·웹뷰 테스트가 아니다.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: daejourneyu_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d daejourneyu_e2e"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      E2E_DATABASE_URL: postgresql://test:test@127.0.0.1:5432/daejourneyu_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+      - name: 백엔드 의존성·Prisma 클라이언트
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ env.E2E_DATABASE_URL }}
+        run: |
+          npm ci
+          npx prisma generate
+      - name: 프론트 의존성·Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: E2E (마이그레이션 적용 → 가입 → 시나리오 → 테스트 계정 정리)
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: 실패 시 리포트·trace 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7

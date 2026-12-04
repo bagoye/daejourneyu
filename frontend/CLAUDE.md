@@ -19,6 +19,7 @@ npm run build    # 프로덕션 빌드 (타입 체크도 함께 수행)
 npm run start    # 프로덕션 빌드 실행
 npm run lint     # next lint (.eslintrc.json)
 npm run typecheck  # tsc --noEmit — CI는 build 대신 이걸 돌린다
+npm run test:e2e   # Playwright E2E(e2e/README.md — E2E_DATABASE_URL 필요)
 npm test         # vitest run (1회 실행)
 npm run test:watch  # vitest 감시 모드
 ```
